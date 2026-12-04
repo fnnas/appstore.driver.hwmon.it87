@@ -51,7 +51,7 @@ Run `bash scripts/validate-package.sh <staged-package-dir>` only when a staged p
 - Match nearby Bash style: four-space function indentation, quoted paths, and shared helpers. Keep errors visible through `report_error` / `TRIM_TEMP_LOGFILE`.
 - The installation wizard defaults to `allow_local_build`; compile locally only when the selected mode permits it and no prebuilt payload exists. Preserve the failed-build lock behavior. Lifecycle scripts modify `/lib/modules`, run `modprobe`/`depmod`, and may mount/chroot; do not execute them directly on a development host for validation.
 - Keep `ignore_resource_conflict=1` on module loading, not on `modprobe -r`.
-- Releases use manual `workflow_dispatch`; `make_release` defaults to false. Keep the short release-title format separate from archive/asset filenames.
+- Releases use manual `workflow_dispatch`. `make_release` controls publication independently of `sign_package`. Both default to false. Publish the unsigned debug package in each release and include the verified `.fnos.fpk` and its SHA-256 file when `sign_package` is enabled. `scripts/sign_fpk.py` signs the staged package after validation. Pass `FPK_SIGNING_KEY` and `FPK_SIGNING_CERT` only to the signing step. Keep the short release-title format separate from archive/asset filenames.
 
 ## Commit messages
 

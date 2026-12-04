@@ -11,8 +11,12 @@ on:
   workflow_dispatch:
     inputs:
       make_release:
-        description: 'Create a GitHub Release after the package is built'
+        description: 'Publish the generated packages in a GitHub prerelease'
         required: true
+        type: boolean
+        default: false
+      sign_package:
+        description: 'Generate a verified fnOS-signed FPK'
         type: boolean
         default: false
       enable_ccache:
@@ -238,6 +242,8 @@ jobs:
       - build
       - build_old_kernels
     runs-on: ubuntu-24.04
+    outputs:
+      signed_package: ${{ steps.sign.outputs.filename }}
     steps:
       - name: Check out repository code
         uses: actions/checkout@v6
@@ -388,6 +394,36 @@ jobs:
           name: appstore.driver.hwmon.${{ env.proj_name }}-${{ env.this_pack_manifest_version }}-${{ env.target_commit_sha }}.tgz
           path: appstore.driver.hwmon.${{ env.proj_name }}-${{ env.this_pack_manifest_version }}-${{ env.target_commit_sha }}.tgz
 
+      - name: Set up Python for FPK signing
+        if: ${{ inputs.sign_package }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Install FPK signing dependency
+        if: ${{ inputs.sign_package }}
+        run: python -m pip install 'cryptography>=42'
+      - name: Sign and verify fnOS FPK
+        if: ${{ inputs.sign_package }}
+        id: sign
+        shell: bash
+        env:
+          FPK_SIGNING_KEY: ${{ secrets.FPK_SIGNING_KEY }}
+          FPK_SIGNING_CERT: ${{ secrets.FPK_SIGNING_CERT }}
+        run: |
+          filename="appstore.driver.hwmon.${{ env.proj_name }}-${{ env.this_pack_manifest_version }}-${{ env.target_commit_sha }}.fnos.fpk"
+          python -B scripts/sign_fpk.py package "$filename"
+          sha256sum "$filename" > "$filename.sha256"
+          printf 'filename=%s\n' "$filename" >> "$GITHUB_OUTPUT"
+      - name: Upload signed FPK
+        if: ${{ inputs.sign_package }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.sign.outputs.filename }}
+          path: |
+            ${{ steps.sign.outputs.filename }}
+            ${{ steps.sign.outputs.filename }}.sha256
+          if-no-files-found: error
+
   release:
     needs: pack_app_tgz
     # Override implicit success() when optional ancestor jobs are skipped.
@@ -396,31 +432,36 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download package artifact
+      - name: Download unsigned package
         uses: actions/download-artifact@v7
         with:
           name: appstore.driver.hwmon.${{ env.proj_name }}-${{ env.this_pack_manifest_version }}-${{ env.target_commit_sha }}.tgz
-      - name: Create GitHub Release
+      - name: Download signed FPK and checksum
+        if: ${{ inputs.sign_package }}
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.pack_app_tgz.outputs.signed_package }}
+      - name: Publish generated packages
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UNSIGNED_PACKAGE: appstore.driver.hwmon.${{ env.proj_name }}-${{ env.this_pack_manifest_version }}-${{ env.target_commit_sha }}.tgz
+          SIGN_PACKAGE: ${{ inputs.sign_package }}
+          SIGNED_PACKAGE: ${{ needs.pack_app_tgz.outputs.signed_package }}
         run: |
-          gh release create "${{ env.this_pack_manifest_version }}" \
+          mv -- "$UNSIGNED_PACKAGE" "$UNSIGNED_PACKAGE.fpk"
+          assets=("$UNSIGNED_PACKAGE.fpk")
+          if [[ "$SIGN_PACKAGE" == true ]]; then
+            test -s "$SIGNED_PACKAGE"
+            sha256sum --check --strict "$SIGNED_PACKAGE.sha256"
+            assets+=("$SIGNED_PACKAGE" "$SIGNED_PACKAGE.sha256")
+          fi
+          gh release create "${{ env.this_pack_manifest_version }}" "${assets[@]}" \
             --repo "${GITHUB_REPOSITORY}" \
+            --target "$GITHUB_SHA" \
             --prerelease \
             --title "${{ env.proj_name }}-${{ env.this_pack_manifest_version }}-${{ env.target_commit_sha }}" \
             --notes ""
-      - name: Rename release asset extension
-        env:
-          PACKAGE_FILE: appstore.driver.hwmon.${{ env.proj_name }}-${{ env.this_pack_manifest_version }}-${{ env.target_commit_sha }}.tgz
-          RELEASE_PACKAGE_FILE: appstore.driver.hwmon.${{ env.proj_name }}-${{ env.this_pack_manifest_version }}-${{ env.target_commit_sha }}.tgz.fpk
-        run: |
-          mv "$PACKAGE_FILE" "$RELEASE_PACKAGE_FILE"
-      - name: Upload Release Assets
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PACKAGE_FILE: appstore.driver.hwmon.${{ env.proj_name }}-${{ env.this_pack_manifest_version }}-${{ env.target_commit_sha }}.tgz.fpk
-        run: |
-          gh release upload "${{ env.this_pack_manifest_version }}" "$PACKAGE_FILE" --repo "${GITHUB_REPOSITORY}"
       - name: Verify Uploaded Assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

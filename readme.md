@@ -40,7 +40,14 @@ GitHub Actions 使用 `Test Release` 工作流完成构建、打包和发布检�
 
 已有暂存包可通过 `bash scripts/validate-package.sh <staged-package-dir>` 校验；如果构建时启用了旧内核，使用 `BUILD_OLD_KERNELS=true bash scripts/validate-package.sh <staged-package-dir>`，同时检查旧内核产物。
 
-发布由手动触发参数 `make_release` 控制，默认不会创建 GitHub Release。只有显式打开 `make_release` 时，工作流才会创建 Release 并上传产物。
+默认构建会将未签名的 `.tgz` 作为 Actions 调试产物上传。勾选 `sign_package` 会额外生成并上传已验签的 `.fnos.fpk` 和对应的 `.sha256`。`make_release` 控制是否创建 GitHub 预发布。预发布包含未签名的 `.tgz.fpk` 调试包，勾选 `sign_package` 时还会附上签名包和校验文件。
+
+签名需要在仓库的 **Settings → Secrets and variables → Actions** 中配置两个 Secrets。
+
+- `FPK_SIGNING_KEY` 保存与开发者证书匹配的 RSA 私钥 PEM。
+- `FPK_SIGNING_CERT` 保存飞牛开发者中心签发的证书 PEM，首张为开发者证书，后面可附证书链。
+
+申请证书、上架和设备验证步骤见[飞牛应用签名文档](https://developer.fnnas.com/docs/quick-started/app-signing)。提交应用中心时，上传 `.fnos.fpk`。
 
 ## 国际化
 
