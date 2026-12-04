@@ -69,6 +69,9 @@ module_payload_dir() {
         6.18.18.c1186-trim)
             printf '%s\n' "ite-it87_6.18.18.c1186-trim-amd64"
             ;;
+        6.18.18.c1274-trim)
+            printf '%s\n' "ite-it87_6.18.18.c1274-trim-amd64"
+            ;;
         *)
             printf '%s\n' "ite-it87_${kernel_ver}"
             ;;
